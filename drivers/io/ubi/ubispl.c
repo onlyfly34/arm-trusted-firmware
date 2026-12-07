@@ -7,6 +7,7 @@
  * Copyright (c) International Business Machines Corp., 2006
  */
 
+#include <stdbool.h>
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -411,7 +412,10 @@ static int ubi_add_peb_to_vol(struct ubi_scan_info *ubi,
 		*ltp = pnum;
 		if (lnum > vi->last_block)
 			vi->last_block = lnum;
+		vi->found_cnt++;
 	}
+
+	vi->used_ebs = be32toh(vh->used_ebs);
 
 	return 0;
 }
@@ -947,6 +951,60 @@ static void ipl_scan(struct ubi_scan_info *ubi)
 }
 
 /*
+ * Lazy scan
+ *
+ * A full scan reads the headers of every PEB, which takes seconds on a large
+ * NAND, although the volumes loaded here are small and usually sit in the
+ * first PEBs. A lazy scan stops as soon as it has what was asked for and
+ * continues from there on the next request.
+ *
+ * The trade-off: a full scan finds every copy of a LEB and takes the one with
+ * the highest sequence number. A lazy scan takes the first set of LEBs that is
+ * complete. That differs only if two valid copies with different contents
+ * exist. UBI erases the old LEBs of a static volume before it writes new ones
+ * and wear-levelling makes identical copies, so this is not expected. If a
+ * LEB fails its CRC, the scan is completed and all copies are considered.
+ */
+#define UBI_SCAN_ALL	(-1)
+#define UBI_SCAN_VTBL	(-2)
+
+/* All LEBs of a static volume have been found */
+static bool ubi_vol_complete(struct ubi_scan_info *ubi, int vol_id)
+{
+	struct ubi_vol_info *vi = ubi->volinfo + vol_id;
+
+	return ubi->vtbl_valid && vi->used_ebs && vi->found_cnt >= vi->used_ebs;
+}
+
+/*
+ * Continue the scan until @vol_id is complete, until the volume table is
+ * known (UBI_SCAN_VTBL), or to the end (UBI_SCAN_ALL).
+ */
+static void ubi_scan_more(struct ubi_scan_info *ubi, int vol_id)
+{
+	unsigned int pnum, start = ubi->scan_pnum;
+	int res;
+
+	while (ubi->scan_pnum < ubi->peb_count) {
+		if (vol_id == UBI_SCAN_VTBL && ubi->vtbl_valid)
+			break;
+		if (vol_id >= 0 && ubi_vol_complete(ubi, vol_id))
+			break;
+
+		pnum = ubi->scan_pnum++;
+		res = ubi_scan_vid_hdr(ubi, ubi->blockinfo + pnum, pnum);
+		if (res == UBI_PEB_EOF) {
+			ubi->peb_count = pnum;
+			break;
+		}
+	}
+
+	if (ubi->scan_pnum != start)
+		ubi_msg("scanned PEB %u - %u of %u", start, ubi->scan_pnum - 1,
+			ubi->peb_count);
+}
+
+/*
  * Load a logical block of a volume into memory
  */
 static int ubi_load_block(struct ubi_scan_info *ubi, uint8_t *laddr,
@@ -1061,6 +1119,8 @@ retry:
 
 find_other:
 	ubi_dbg("Find replacement for LEB %u PEB %u", lnum, pnum);
+	/* Every copy must be known to pick a replacement */
+	ubi_scan_more(ubi, UBI_SCAN_ALL);
 	generic_clear_bit(lnum, vi->found);
 	vrepl = NULL;
 
@@ -1119,6 +1179,9 @@ static int ipl_load(struct ubi_scan_info *ubi, const uint32_t vol_id,
 
 	if (vol_id >= UBI_SPL_VOL_IDS)
 		return -EINVAL;
+
+	/* Does nothing after a full scan */
+	ubi_scan_more(ubi, vol_id);
 
 	vi = ubi->volinfo + vol_id;
 	last = vi->last_block + 1;
@@ -1189,7 +1252,15 @@ void ubispl_init_scan(struct io_ubi_dev_spec *info, int fastmap)
 		(uint64_t)info->peb_offset * info->peb_size,
 		(uint64_t)(info->peb_offset + info->peb_count) * info->peb_size);
 
-	ipl_scan(ubi);
+	ubi->lazy_scan = info->lazy_scan;
+	if (ubi->lazy_scan) {
+		/* Volume names are needed first; the rest is scanned on demand */
+		ubi->fm_enabled = 0;
+		ubi_scan_more(ubi, UBI_SCAN_VTBL);
+	} else {
+		ipl_scan(ubi);
+		ubi->scan_pnum = ubi->peb_count;
+	}
 
 	ubi_msg("scanning is finished");
 	ubi_msg("PEB size: %u bytes (%u KiB), LEB size: %lu bytes",

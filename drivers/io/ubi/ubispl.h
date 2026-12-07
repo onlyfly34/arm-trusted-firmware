@@ -79,6 +79,8 @@
  */
 struct ubi_vol_info {
 	uint32_t			last_block;
+	uint32_t			used_ebs;
+	uint32_t			found_cnt;
 	unsigned long			found[UBI_VOL_BM_SIZE];
 	uint32_t			lebs_to_pebs[UBI_MAX_VOL_LEBS];
 };
@@ -161,6 +163,10 @@ struct ubi_scan_info {
 	unsigned long			vid_offset;
 	unsigned long			leb_start;
 	unsigned long			leb_size;
+
+	/* Lazy scan: next PEB to scan */
+	int				lazy_scan;
+	unsigned int			scan_pnum;
 
 	/* Fastmap: The upstream required fields */
 	int				fastmap_pebs;

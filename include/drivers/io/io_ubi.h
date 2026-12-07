@@ -47,6 +47,12 @@ typedef struct io_ubi_dev_spec {
 	uint32_t		peb_count;
 	uint32_t		peb_offset;
 	int			fastmap;
+	/*
+	 * Scan only as far as needed: stop when all LEBs of the requested
+	 * volume have been found, instead of reading the headers of every
+	 * PEB. Fastmap is not used then. See ubispl.c for the trade-off.
+	 */
+	int			lazy_scan;
 	ubi_is_bad_block	is_bad_peb;
 	ubi_read_flash		read;
 

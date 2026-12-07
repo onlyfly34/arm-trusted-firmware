@@ -146,6 +146,9 @@ else
 BL2_SOURCES		+=	drivers/io/ubi/crc32.c
 endif
 BL2_CPPFLAGS		+=	-DBL2_BOOT_SPI_NAND_UBI
+ifeq ($$(UBI_LAZY_SCAN),1)
+BL2_CPPFLAGS		+=	-DUBI_LAZY_SCAN
+endif
 endif
 
 ifneq ($$(NMBM),1)

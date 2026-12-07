@@ -33,10 +33,10 @@ static uintptr_t ubi_dev_handle;
 
 static int nand_ubispl_is_bad_block(uint32_t pnum)
 {
-	struct nand_device *nand_dev = get_nand_device();
 	int ret;
 
-	ret = nand_dev->mtd_block_is_bad(pnum);
+	/* nand_read() of this block will not check the marker again */
+	ret = nand_block_is_bad(pnum);
 	if (ret)
 		return -EIO;
 
@@ -68,6 +68,9 @@ static io_ubi_dev_spec_t nand_ubi_dev_spec = {
 	.is_bad_peb = nand_ubispl_is_bad_block,
 	.read = nand_ubispl_read,
 	.fastmap = 0,
+#ifdef UBI_LAZY_SCAN
+	.lazy_scan = 1,
+#endif
 };
 
 static const io_ubi_spec_t ubi_dev_fip_spec = {
