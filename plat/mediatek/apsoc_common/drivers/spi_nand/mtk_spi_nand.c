@@ -315,6 +315,14 @@ static int spi_nand_mtd_read_page(struct nand_device *nand, unsigned int page,
 				  spinand_dev.nand_dev->page_size, true);
 }
 
+/* The page is loaded and corrected in the chip; only @len bytes are read out */
+static int spi_nand_mtd_read_page_part(struct nand_device *nand,
+				       unsigned int page, unsigned int offset,
+				       uintptr_t buffer, unsigned int len)
+{
+	return spi_nand_read_page(page, offset, (uint8_t *)buffer, len, true);
+}
+
 static uint16_t crc16(uint16_t crc, uint8_t const *p, uint32_t len)
 {
 	uint32_t i;
@@ -936,6 +944,7 @@ success:
 
 	spinand_dev.nand_dev->mtd_block_is_bad = spi_nand_mtd_block_is_bad;
 	spinand_dev.nand_dev->mtd_read_page = spi_nand_mtd_read_page;
+	spinand_dev.nand_dev->mtd_read_page_part = spi_nand_mtd_read_page_part;
 	spinand_dev.nand_dev->nb_planes = 1;
 
 	zeromem(&spinand_dev.spi_read_cache_op, sizeof(struct spi_mem_op));
