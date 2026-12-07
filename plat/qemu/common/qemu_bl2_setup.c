@@ -141,6 +141,14 @@ void bl2_platform_setup(void)
 	update_dt();
 
 	/* TODO Initialize timer */
+
+#ifdef UBI_SCAN_TEST
+	{
+		void ubi_scan_test(void);
+
+		ubi_scan_test();
+	}
+#endif
 }
 
 void qemu_bl2_sync_transfer_list(void)

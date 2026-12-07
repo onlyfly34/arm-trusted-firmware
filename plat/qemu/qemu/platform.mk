@@ -246,3 +246,22 @@ endif
 ifeq (${EL3_EXCEPTION_HANDLING},1)
 BL31_SOURCES		+=	plat/common/aarch64/plat_ehf.c
 endif
+
+# TEST ONLY: MediaTek "FIP in UBI" boot path on an emulated SPI NAND
+ifeq (${UBI_SCAN_TEST},1)
+BL2_SOURCES		+=	plat/qemu/common/ubi_scan_test.c			\
+				plat/mediatek/apsoc_common/bl2/bl2_boot_nand_ubi.c	\
+				drivers/io/ubi/io_ubi.c				\
+				drivers/io/ubi/ubispl.c				\
+				drivers/mtd/nand/core.c
+PLAT_INCLUDES		+=	-Iplat/mediatek/apsoc_common/bl2 -Idrivers/io/ubi
+BL2_CFLAGS		+=	-march=armv8-a+crc
+$(eval $(call add_define,UBI_SCAN_TEST))
+BL2_CPPFLAGS		+=	-DPLATFORM_MTD_MAX_PAGE_SIZE=0x1000
+ifeq (${UBI_LAZY_SCAN},1)
+$(eval $(call add_define,UBI_LAZY_SCAN))
+endif
+ifeq (${UBI_TEST_NO_PART},1)
+$(eval $(call add_define,UBI_TEST_NO_PART))
+endif
+endif
