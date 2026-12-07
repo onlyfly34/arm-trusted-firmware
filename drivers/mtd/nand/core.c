@@ -6,6 +6,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <limits.h>
 #include <stddef.h>
 
 #include <common/debug.h>
@@ -30,6 +31,28 @@ void plat_get_scratch_buffer(void **buffer_addr, size_t *buf_size)
 
 	*buffer_addr = (void *)scratch_buff;
 	*buf_size = sizeof(scratch_buff);
+}
+
+/*
+ * Nothing is written or erased here, so a block that was good stays good.
+ * Reads tend to hit the same block many times in a row.
+ */
+static unsigned int nand_good_block = UINT_MAX;
+
+int nand_block_is_bad(unsigned int block)
+{
+	int is_bad;
+
+	if (block == nand_good_block) {
+		return 0;
+	}
+
+	is_bad = nand_dev.mtd_block_is_bad(block);
+	if (is_bad == 0) {
+		nand_good_block = block;
+	}
+
+	return is_bad;
 }
 
 int nand_read(unsigned int offset, uintptr_t buffer, size_t length,
@@ -58,12 +81,13 @@ int nand_read(unsigned int offset, uintptr_t buffer, size_t length,
 	*length_read = 0UL;
 
 	if (((start_offset != 0U) || (length % nand_dev.page_size) != 0U) &&
+	    (nand_dev.mtd_read_page_part == NULL) &&
 	    (scratch_buff_size < nand_dev.page_size)) {
 		return -EINVAL;
 	}
 
 	while (block <= end_block) {
-		is_bad = nand_dev.mtd_block_is_bad(block);
+		is_bad = nand_block_is_bad(block);
 		if (is_bad < 0) {
 			return is_bad;
 		}
@@ -85,21 +109,33 @@ int nand_read(unsigned int offset, uintptr_t buffer, size_t length,
 		for (page = page_start; page < nb_pages; page++) {
 			if ((start_offset != 0U) ||
 			    (length < nand_dev.page_size)) {
-				ret = nand_dev.mtd_read_page(
-						&nand_dev,
-						(block * nb_pages) + page,
-						(uintptr_t)scratch_buff);
-				if (ret != 0) {
-					return ret;
-				}
-
 				bytes_read = MIN((size_t)(nand_dev.page_size -
 							  start_offset),
 						 length);
 
-				memcpy((uint8_t *)buffer,
-				       scratch_buff + start_offset,
-				       bytes_read);
+				if (nand_dev.mtd_read_page_part != NULL) {
+					/* Transfer only what is asked for */
+					ret = nand_dev.mtd_read_page_part(
+						&nand_dev,
+						(block * nb_pages) + page,
+						start_offset, buffer,
+						bytes_read);
+					if (ret != 0) {
+						return ret;
+					}
+				} else {
+					ret = nand_dev.mtd_read_page(
+						&nand_dev,
+						(block * nb_pages) + page,
+						(uintptr_t)scratch_buff);
+					if (ret != 0) {
+						return ret;
+					}
+
+					memcpy((uint8_t *)buffer,
+					       scratch_buff + start_offset,
+					       bytes_read);
+				}
 
 				start_offset = 0U;
 			} else {
@@ -152,7 +188,7 @@ int nand_seek_bb(uintptr_t base, unsigned int offset, size_t *extra_offset)
 			return -EIO;
 		}
 
-		is_bad = nand_dev.mtd_block_is_bad(block);
+		is_bad = nand_block_is_bad(block);
 		if (is_bad < 0) {
 			return is_bad;
 		}

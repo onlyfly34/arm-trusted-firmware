@@ -32,6 +32,13 @@ struct nand_device {
 	int (*mtd_block_is_bad)(unsigned int block);
 	int (*mtd_read_page)(struct nand_device *nand, unsigned int page,
 			     uintptr_t buffer);
+	/*
+	 * Optional: read @len bytes at @offset of a page, with ECC. Lets
+	 * nand_read() fetch a few bytes without transferring the whole page.
+	 */
+	int (*mtd_read_page_part)(struct nand_device *nand, unsigned int page,
+				  unsigned int offset, uintptr_t buffer,
+				  unsigned int len);
 };
 
 void plat_get_scratch_buffer(void **buffer_addr, size_t *buf_size);
@@ -47,6 +54,17 @@ void plat_get_scratch_buffer(void **buffer_addr, size_t *buf_size);
  */
 int nand_read(unsigned int offset, uintptr_t buffer, size_t length,
 	      size_t *length_read);
+
+/*
+ * Check if a block is bad
+ *
+ * The result for the last good block is remembered, so that reading a block
+ * several times in a row checks its bad block marker only once.
+ *
+ * @block: Block number
+ * Return: 0 if good, 1 if bad, a negative errno on failure
+ */
+int nand_block_is_bad(unsigned int block);
 
 /*
  * Look for an extra offset to be added in case of bad blocks
